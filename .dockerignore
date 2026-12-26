@@ -1,0 +1,14 @@
+**
+!frontend
+frontend/*
+!frontend/src
+!frontend/src/**
+!frontend/index.html
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/vitest.config.ts
+!frontend/package*.json
+!infrastructure
+infrastructure/*
+!infrastructure/nginx
+!infrastructure/nginx/nginx.conf

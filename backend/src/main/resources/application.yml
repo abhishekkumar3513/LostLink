@@ -1,0 +1,73 @@
+spring:
+  servlet.multipart:
+    max-file-size: 5MB
+    max-request-size: 26MB
+  jackson.deserialization.fail-on-unknown-properties: true
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 3000
+      mail.smtp.writetimeout: 3000
+  jpa.open-in-view: false
+  http.client:
+    connect-timeout: 1s
+    read-timeout: 2s
+  application.name: lostlink
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:55432/lostlink}
+    username: lostlink_app
+    password: ${APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      connection-timeout: 2000
+      data-source-properties:
+        socketTimeout: 3
+  flyway:
+    user: postgres
+    password: ${POSTGRES_PASSWORD}
+  jpa.hibernate.ddl-auto: validate
+management.endpoint.health:
+  probes.enabled: true
+  group.readiness.include: readinessState,db
+server:
+  forward-headers-strategy: none
+  error:
+    include-message: never
+    include-stacktrace: never
+lostlink.ml-url: ${ML_URL:http://localhost:8000}
+lostlink:
+  ml-secret: ${ML_SECRET}
+  jobs: ${MATCH_SCAN:true}
+  enabled: ${ML_ENABLED:true}
+  storage:
+    url: ${MINIO_URL:http://127.0.0.1:9000}
+    user: ${MINIO_USER}
+    password: ${MINIO_PASSWORD}
+  secret: ${JWT_SECRET}
+  secure: ${COOKIE_SECURE:false}
+  origin: ${WEB_ORIGIN:http://localhost:3000}
+  origins: ${ALLOWED_ORIGINS:${lostlink.origin},http://127.0.0.1:${WEB_PORT:3000}}
+spring.rabbitmq:
+  publisher-confirm-type: correlated
+  publisher-returns: true
+  connection-timeout: 3s
+  template.mandatory: true
+  listener.simple:
+    acknowledge-mode: manual
+    prefetch: 1
+    auto-startup: ${MATCH_SCAN:true}
+    default-requeue-rejected: false
+spring.data.redis:
+  host: ${REDIS_HOST:localhost}
+  port: ${REDIS_PORT:6379}
+  password: ${REDIS_PASSWORD:}
+  timeout: 300ms
+  connect-timeout: 300ms
+  repositories.enabled: false
+management.health.redis.enabled: false
+lostlink.catalog-ttl: ${CATALOG_TTL:5m}
+management.endpoints.web.exposure.include: health,prometheus
+management.metrics.distribution.percentiles-histogram.http.server.requests: true
+logging.structured.format.console: logstash

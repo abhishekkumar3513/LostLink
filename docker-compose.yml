@@ -1,0 +1,214 @@
+name: lostlink
+x-health: &health
+  interval: 10s
+  timeout: 5s
+  start_period: 30s
+  retries: 6
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      METRICS_SECRET: ${METRICS_SECRET}
+    entrypoint: ["/bin/sh","-ec"]
+    command:
+      - |
+        umask 077
+        printf '%s' "$$METRICS_SECRET" > /tmp/scrape-key
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=7d --storage.tsdb.retention.size=512MB
+    volumes:
+      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+    healthcheck:
+      <<: *health
+      test: ["CMD","wget","-qO-","http://127.0.0.1:9090/-/ready"]
+
+  grafana:
+    image: grafana/grafana:12.3.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    depends_on:
+      prometheus: { condition: service_healthy }
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3001}:3000"]
+    volumes:
+      - grafdata:/var/lib/grafana
+      - ./infrastructure/monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/monitoring/dashboards:/var/lib/lostlink:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD","wget","-qO-","http://127.0.0.1:3000/api/health"]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Run scripts/setup.ps1}
+    command: ["sh","-c","exec redis-server --save '' --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru --requirepass \"$$REDISCLI_AUTH\""]
+    ports: ["127.0.0.1:${REDIS_PORT:-6379}:6379"]
+    healthcheck:
+      <<: *health
+      test: ["CMD","redis-cli","ping"]
+
+  rabbit:
+    image: rabbitmq:4.2-management
+    hostname: lostlink-rabbit
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: lostlink
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:?Run scripts/setup.ps1}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:${RABBIT_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBIT_UI_PORT:-15672}:15672"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+
+  worker:
+    build: worker
+    restart: unless-stopped
+    environment:
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD}
+      WORKER_SECRET: ${WORKER_SECRET:?Run scripts/setup.ps1}
+      ML_SECRET: ${ML_SECRET}
+    depends_on:
+      rabbit: { condition: service_healthy }
+      backend: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import time,os; assert time.time()-os.stat('/tmp/ready').st_mtime < 90"]
+
+  postgres:
+    image: lostlink-postgres:16
+    build: infrastructure/postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lostlink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run scripts/setup.ps1}
+      APP_PASSWORD: ${APP_PASSWORD:?Run scripts/setup.ps1}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    ports: ["127.0.0.1:${DB_PORT:-55432}:5432"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "lostlink"]
+
+  ml:
+    build: ml-service
+    environment:
+      ML_SECRET: ${ML_SECRET:?Run scripts/setup.ps1}
+      ML_ENABLED: ${ML_ENABLED:-true}
+    volumes:
+      - models:/models
+    mem_limit: 2200m
+    cpus: 2
+    restart: unless-stopped
+    ports: ["127.0.0.1:${ML_PORT:-8000}:8000"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+
+  mailpit:
+    image: axllent/mailpit:v1.27.8
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${MAIL_PORT:-8025}:8025"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "/mailpit", "readyz"]
+
+  minio:
+    build: infrastructure/minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_USER:?Run scripts/setup.ps1}
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:?Run scripts/setup.ps1}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - photos:/data
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/minio/health/ready"]
+
+  backend:
+    build: backend
+    restart: unless-stopped
+    environment:
+      METRICS_SECRET: ${METRICS_SECRET:?Run scripts/setup.ps1}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      CATALOG_TTL: ${CATALOG_TTL:-5m}
+      DB_URL: jdbc:postgresql://postgres:5432/lostlink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_PASSWORD: ${APP_PASSWORD}
+      ML_URL: http://ml:8000
+      SPRING_RABBITMQ_HOST: rabbit
+      SPRING_RABBITMQ_USERNAME: lostlink
+      SPRING_RABBITMQ_PASSWORD: ${RABBIT_PASSWORD}
+      WORKER_SECRET: ${WORKER_SECRET}
+      ML_ENABLED: ${ML_ENABLED:-true}
+      ML_SECRET: ${ML_SECRET}
+      LOSTLINK_MATCHING_IMAGE: ${MATCH_IMAGE:-0.40}
+      LOSTLINK_MATCHING_TEXT: ${MATCH_TEXT:-0.25}
+      LOSTLINK_MATCHING_LOCATION: ${MATCH_LOCATION:-0.15}
+      LOSTLINK_MATCHING_ATTRIBUTES: ${MATCH_ATTRIBUTES:-0.10}
+      LOSTLINK_MATCHING_TIME: ${MATCH_TIME:-0.10}
+      LOSTLINK_MATCHING_DISTANCEKM: ${MATCH_DISTANCE_KM:-5}
+      LOSTLINK_MATCHING_DAYS: ${MATCH_DAYS:-7}
+      LOSTLINK_MATCHING_THRESHOLD: ${MATCH_THRESHOLD:-0.48}
+      LOSTLINK_MATCHING_TOPK: ${MATCH_TOP_K:-10}
+      LOSTLINK_MATCHING_POOL: ${MATCH_POOL:-50}
+      JWT_SECRET: ${JWT_SECRET:?Run scripts/setup.ps1}
+      HANDOVER_SECRET: ${HANDOVER_SECRET:?Run scripts/setup.ps1}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:${WEB_PORT:-3000}}
+      WEB_PORT: ${WEB_PORT:-3000}
+      SMTP_HOST: mailpit
+      MINIO_URL: http://minio:9000
+      MINIO_USER: ${MINIO_USER}
+      MINIO_PASSWORD: ${MINIO_PASSWORD}
+    ports: ["127.0.0.1:${API_PORT:-8080}:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      ml: { condition: service_healthy }
+      mailpit: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      start_period: 90s
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health/readiness"]
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend: { condition: service_healthy }
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:8080"]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
+
+volumes:
+  promdata: {}
+  grafdata: {}
+  rabbitdata: {}
+  models: {}
+  pgdata: {}
+  photos: {}

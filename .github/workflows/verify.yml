@@ -1,0 +1,94 @@
+name: LostLink verification
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Generate ephemeral local credentials
+        shell: pwsh
+        run: ./scripts/setup.ps1
+      - name: Validate configuration and build all images including Python tests
+        run: |
+          docker compose --profile monitoring config -q
+          docker compose build
+          docker compose --profile monitoring up -d --wait --wait-timeout 300
+      - name: Verify encoder availability
+        run: |
+          for _ in {1..120}; do
+            if curl -fsS http://127.0.0.1:8000/health | jq -e '.models_loaded==2' >/dev/null; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+      - name: Backend build and full PostgreSQL suite
+        run: |
+          set -a
+          # shellcheck disable=SC1091
+          source .env
+          set +a
+          export MATCH_SCAN=false
+          cd backend
+          bash mvnw -B -ntp '-Dtest=*Test,*IT' package
+      - name: Offline Python dataset checks and model comparison
+        shell: pwsh
+        run: ./scripts/train.ps1
+      - name: Browser and accessibility tests
+        working-directory: frontend
+        env:
+          DESK_FIXTURE: '1'
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test --workers=1
+      - name: Check running services and monitoring
+        shell: pwsh
+        run: |
+          ./scripts/smoke.ps1
+          ./scripts/monitoring.ps1
+      - name: Stop ephemeral runner services
+        if: always()
+        run: if test -f .env; then docker compose --profile monitoring down; fi

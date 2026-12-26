@@ -1,0 +1,36 @@
+nav .primary { padding: 11px 18px; font-size: 14px; }
+.account { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 7%; padding: 50px 0; max-width: 1060px; min-height: calc(100svh - 80px); }
+.intro h2 { font-size: clamp(36px, 4vw, 54px); line-height: 1.1; letter-spacing: -.06em; }
+.intro img { margin-top: 28px; }
+.account-panel { min-width: 0; padding: clamp(24px, 3vw, 44px); background: white; border-radius: 24px; border: 1px solid #e2e7f3; box-shadow: 0 18px 62px #233e900c; }
+.account h1 { font-size: clamp(29px, 3vw, 36px); margin: 16px 0 10px; letter-spacing: -.048em; }
+.account p { font-size: 15px; overflow-wrap: anywhere; }
+.account form { margin-top: 24px; }
+.account label { display: flex; align-items: center; font-size: 14px; font-weight: 700; margin: 17px 0 6px; }
+.account input:not([type=checkbox]) { width: 100%; padding: 12px 42px 12px 13px; border: 1px solid #c6cfe0; border-radius: 10px; font-size: 16px; }
+.account input:focus { outline: 3px solid #384ced30; border-color: #384ced; }
+.account input[type=checkbox] { accent-color: #384ced; width: 17px; height: 17px; }
+.account .reveal { position: absolute; right: 5px; top: 6px; padding: 10px; border: none; color: #586580; background: transparent; }
+.account .primary { width: 100%; justify-content: center; margin-top: 22px; border: none; }
+.account a { font-size: 14px; color: #3043d8; font-weight: 700; }
+.account a:hover { text-decoration: underline; }
+.choices { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; gap: 10px; flex-wrap: wrap; }
+.forgot { display: block; margin-top: 10px; text-align: right; }
+.account [role=alert] { color: #ae1939; }
+.account p[role], .verified { padding: 12px; margin-top: 16px; border-radius: 10px; background: #e7faf4; color: #076857; }
+.account p[role=alert] { background: #fff0f4; color: #ae1939; }
+.verified svg { display: inline; margin-right: 8px; }
+@media (max-width: 820px) {
+  .account { display: block; max-width: 480px; padding: 30px 0; }
+  .intro { display: none; }
+  nav { gap: 10px; }
+}
+@media (max-width: 680px) {
+  nav .logo { font-size: 20px; gap: 5px; }
+  nav .logo img { width: 29px; }
+  nav .primary, nav .docs { font-size: 12px; padding: 10px; }
+}
+@media (max-width: 380px) {
+  nav { gap: 5px; }
+  nav .primary, nav .docs { padding: 8px 6px; }
+}

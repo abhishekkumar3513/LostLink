@@ -1,0 +1,17 @@
+.claim-form { max-width: 720px; margin: auto; }
+.claim-form h1 { margin-top: 24px; }
+.claim-grid { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(280px,1fr); gap: 24px; margin-top: 14px; }
+.claim-grid .sheet, .claim-list .sheet { margin: 0 0 16px; }
+.claim-list { margin-top: 18px; }
+.claim-list a:hover { border-color:#5267ed; }
+.claim-state { background:#e8edff; color:#293ebf; padding:7px 13px; border-radius:18px; font-size:14px; }
+.claim-grid h3 { margin:18px 0 4px; font-size:15px; }
+.claim-grid p { margin:6px 0 14px; white-space:pre-wrap; }
+.claim-grid img { max-height:380px; object-fit:contain; margin-top:16px; }
+.claim-events { border-left:2px solid #e5eafa; margin:14px 0 0 6px; padding-left:20px; }
+.claim-events li { position:relative; padding:0 0 16px; font-size:14px; }
+.claim-events li:last-child { padding-bottom:0; }
+.claim-events li:before { content:''; position:absolute; width:10px; height:10px; left:-26px; top:6px; background:#4459ed; border-radius:50%; }
+.claim-events small, .claim-list small, .claim-form small { display:block; color:#536481; font-size:13px; margin-top:4px; }
+.claim-grid .returned { background:#e1f8f2; color:#076456; }
+@media (max-width:800px) { .claim-grid { grid-template-columns: minmax(0,1fr); gap:0; } }

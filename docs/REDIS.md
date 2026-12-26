@@ -1,0 +1,9 @@
+# Redis category cache
+
+Redis 7 Alpine runs on the private Compose network and loopback port 6379 by default. Run scripts/setup.ps1 to add REDIS_PASSWORD, REDIS_PORT and CATALOG_TTL to the ignored environment. Redis has a 64 MB eviction limit with allkeys-lru. AOF and snapshots are off. There is no required data volume. The local password is supplied to the container command, so treat Docker operator access as privileged.
+
+GET /api/v1/categories requires a signed-in user. All members receive the same public list. CategoryCache reads lostlink:v1:catalog:categories, falls back to the ordered PostgreSQL query on miss, then stores a JSON string array with a five-minute default TTL. Set CATALOG_TTL=0s and recreate backend to bypass reads and fills. Write validation always uses PostgreSQL. No report, route, membership, session, evidence, ranking, claim, handover or notification is cached here.
+
+AdminService publishes a category change in the same transaction. The after-commit listener evicts the key. A rollback leaves the key alone. A failed eviction or a concurrent stale fill can leave older names until TTL expiry. The client may also need to refresh a mounted category list. A 300 ms connection and command timeout bounds individual Redis operations. Redis failures fall back to SQL. Spring health remains tied to required dependencies. The full Compose smoke check separately requires authenticated PONG.
+
+Admin overview displays process-local Micrometer counters for hit, miss and fallback. Hit rate is hits divided by hits plus misses when that sum is nonzero. Fallback counts failed operations and can overlap a miss. A failed cache read skips the fill. The integration suite checks live TTL, after-commit eviction, rollback, simulated connection failure and equality to uncached responses. See [measurements](PERFORMANCE.md).
